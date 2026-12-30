@@ -1,4 +1,14 @@
 #![deny(clippy::all)]
+pub mod blocks;
+pub mod iso2022jp;
+pub mod multibyte;
+#[cfg(all(target_arch = "aarch64", target_os = "macos"))]
+mod parallel;
+pub mod singlebyte;
+pub mod unicode;
+mod units;
+pub mod utf7;
+pub mod utf8;
 
 use encoding_rs::Encoding;
 use napi::bindgen_prelude::*;

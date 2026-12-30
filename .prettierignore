@@ -1,4 +1,6 @@
 target
+dist
+index.d.ts
 .yarn
 index.js
 package-template.wasi-browser.js

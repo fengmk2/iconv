@@ -3,18 +3,38 @@
   "version": "0.0.6",
   "description": "Fast and robust character encoding conversion for Node.js using native Rust bindings",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": {
-      "types": "./dist/wrapper.d.ts",
-      "import": "./dist/wrapper.js"
-    }
+      "browser": {
+        "types": "./dist/portable/lib/index-web.d.ts",
+        "default": "./dist/portable/lib/index-web.js"
+      },
+      "node": {
+        "types": "./dist/wrapper.d.ts",
+        "default": "./dist/wrapper.js"
+      },
+      "default": {
+        "types": "./dist/portable/lib/index-web.d.ts",
+        "default": "./dist/portable/lib/index-web.js"
+      }
+    },
+    "./web": {
+      "types": "./dist/portable/lib/index-web.d.ts",
+      "default": "./dist/portable/lib/index-web.js"
+    },
+    "./codecs": {
+      "types": "./dist/portable/lib/index-codecs.d.ts",
+      "default": "./dist/portable/lib/index-codecs.js"
+    },
+    "./package.json": "./package.json"
   },
   "repository": {
     "type": "git",
     "url": "git+ssh://git@github.com/fengmk2/iconv.git"
   },
   "license": "MIT",
-  "browser": "browser.js",
+  "browser": "./dist/portable/lib/index-web.js",
   "keywords": [
     "iconv",
     "encoding",
@@ -36,7 +56,14 @@
   "files": [
     "index.d.ts",
     "index.js",
-    "dist"
+    "iconv.*.node",
+    "iconv-v8-*.node",
+    "dist/wrapper.*",
+    "dist/compat.*",
+    "dist/portable",
+    "performance/README.md",
+    "performance/upstream.md",
+    "performance/*.cjs"
   ],
   "napi": {
     "binaryName": "iconv",
@@ -64,49 +91,58 @@
     "access": "public"
   },
   "scripts": {
-    "artifacts": "napi artifacts",
-    "bench": "vitest bench",
-    "build": "napi build --platform --release --esm",
-    "build:debug": "napi build --platform --esm",
-    "build:wrapper": "tsdown",
+    "artifacts": "napi artifacts && node scripts/build-view.mjs --collect",
+    "bench": "node performance/index.cjs",
+    "bench:first": "node performance/first.cjs",
+    "bench:allocations": "node performance/allocations.cjs",
+    "bench:controls": "node performance/index.cjs --controls",
+    "bench:check": "node performance/check.cjs",
+    "bench:rotating": "node performance/index.cjs --rotating",
+    "bench:shuffled": "node performance/index.cjs --shuffled",
+    "bench:unique": "node performance/unique.cjs",
+    "bench:varied": "node performance/index.cjs --varied",
+    "bench:upstream": "node performance/index.cjs --upstream",
+    "build": "napi build --platform --release --esm \"$@\" && node scripts/build-view.mjs \"$@\" && yarn build:wrapper",
+    "build:debug": "napi build --platform --esm \"$@\" && node scripts/build-view.mjs \"$@\" && yarn build:wrapper",
+    "build:wrapper": "node scripts/portable.mjs && tsc -p tsconfig.json",
     "format": "run-p format:prettier format:rs format:toml",
     "format:prettier": "prettier . -w",
     "format:toml": "taplo format",
     "format:rs": "cargo fmt",
     "lint": "oxlint .",
+    "pack:compat": "yarn build:wrapper && node scripts/pack-compat.mjs",
     "prepublishOnly": "npm run build:wrapper && napi prepublish -t npm",
-    "test": "vitest run",
+    "test": "yarn build:wrapper && vitest run",
     "test:watch": "vitest",
     "test:ui": "vitest --ui",
-    "test:performance": "npm run test:copy-binding && node --allow-natives-syntax performance/index.cjs",
-    "test:cjs": "npm run test:copy-binding && node performance/hello.cjs",
-    "test:copy-binding": "npm run build:wrapper && cp iconv.*.node dist",
+    "test:compat": "yarn build:wrapper && node scripts/conformance.mjs && node scripts/randomized.mjs && node scripts/retained.mjs",
+    "test:fixtures": "node performance/allocations.cjs --verify && node performance/unique.cjs --verify && node performance/index.cjs --verify && node performance/index.cjs --rotating --verify && node performance/index.cjs --shuffled --verify && node performance/index.cjs --varied --verify && node performance/index.cjs --upstream --verify",
+    "test:upstream": "node scripts/upstream.mjs",
+    "test:package": "node scripts/package-test.mjs",
+    "test:performance": "yarn build:wrapper && node performance/index.cjs",
+    "test:cjs": "yarn build:wrapper && node performance/hello.cjs",
     "version": "napi version",
     "prepare": "husky"
   },
   "devDependencies": {
     "@emnapi/core": "^1.4.5",
     "@emnapi/runtime": "^1.4.5",
-    "@napi-rs/cli": "^3.0.3",
+    "@napi-rs/cli": "^3.2.0",
     "@taplo/cli": "^0.7.0",
     "@tybys/wasm-util": "^0.10.0",
-    "@types/iconv": "^3",
     "@types/node": "^24.3.0",
     "@vitest/ui": "^4.0.0",
-    "bench-node": "^0.13.0",
     "chalk": "^5.4.1",
+    "esbuild": "^0.25.0",
     "husky": "^9.1.7",
-    "iconv-lite": "^0.7.0",
+    "iconv-lite": "1.1.0",
+    "iconv-lite-07": "npm:iconv-lite@0.7.0",
     "lint-staged": "^16.1.2",
     "npm-run-all2": "^8.0.4",
     "oxlint": "^1.8.0",
     "prettier": "^3.6.2",
-    "tsdown": "^0.17.0",
     "typescript": "^5.8.3",
     "vitest": "^4.0.0"
-  },
-  "optionalDependencies": {
-    "iconv": "^3.0.1"
   },
   "lint-staged": {
     "*.@(js|ts|tsx)": [
@@ -129,5 +165,7 @@
     "singleQuote": true,
     "arrowParens": "always"
   },
-  "packageManager": "yarn@4.12.0"
+  "packageManager": "yarn@4.12.0",
+  "main": "./dist/wrapper.js",
+  "types": "./dist/wrapper.d.ts"
 }

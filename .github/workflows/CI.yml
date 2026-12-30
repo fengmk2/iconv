@@ -43,7 +43,9 @@ jobs:
       - name: Cargo fmt
         run: cargo fmt -- --check
       - name: Clippy
-        run: cargo clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Rust unit tests
+        run: cargo test --locked
   build:
     strategy:
       fail-fast: false
@@ -51,6 +53,7 @@ jobs:
         settings:
           - host: macos-latest
             target: x86_64-apple-darwin
+            adapter: --required
             build: yarn build --target x86_64-apple-darwin
           - host: windows-latest
             build: yarn build --target x86_64-pc-windows-msvc
@@ -60,15 +63,19 @@ jobs:
             target: i686-pc-windows-msvc
           - host: ubuntu-latest
             target: x86_64-unknown-linux-gnu
+            adapter: --required --zig
             build: yarn build --target x86_64-unknown-linux-gnu --use-napi-cross
           - host: ubuntu-latest
             target: x86_64-unknown-linux-musl
+            adapter: --required --zig
             build: yarn build --target x86_64-unknown-linux-musl -x
           - host: macos-latest
             target: aarch64-apple-darwin
+            adapter: --required
             build: yarn build --target aarch64-apple-darwin
           - host: ubuntu-latest
             target: aarch64-unknown-linux-gnu
+            adapter: --required --zig
             build: yarn build --target aarch64-unknown-linux-gnu --use-napi-cross
           - host: ubuntu-latest
             target: armv7-unknown-linux-gnueabihf
@@ -81,11 +88,12 @@ jobs:
             build: yarn build --target armv7-linux-androideabi
           - host: ubuntu-latest
             target: aarch64-unknown-linux-musl
+            adapter: --required --zig
             build: yarn build --target aarch64-unknown-linux-musl -x
           - host: windows-latest
             target: aarch64-pc-windows-msvc
             build: yarn build --target aarch64-pc-windows-msvc
-    name: stable - ${{ matrix.settings.target }} - node@22
+    name: stable - ${{ matrix.settings.target }}
     runs-on: ${{ matrix.settings.host }}
     steps:
       - uses: actions/checkout@v6
@@ -111,7 +119,7 @@ jobs:
             target/
           key: ${{ matrix.settings.target }}-cargo-${{ matrix.settings.host }}
       - uses: mlugg/setup-zig@v2
-        if: ${{ contains(matrix.settings.target, 'musl') }}
+        if: ${{ contains(matrix.settings.adapter, '--zig') }}
         with:
           version: 0.14.1
       - name: Install cargo-zigbuild
@@ -121,21 +129,45 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         with:
           tool: cargo-zigbuild
-      - name: Setup toolchain
-        run: ${{ matrix.settings.setup }}
-        if: ${{ matrix.settings.setup }}
-        shell: bash
       - name: Install dependencies
         run: yarn install
       - name: Build
         run: ${{ matrix.settings.build }}
         shell: bash
+      - name: Build Node 24 adapter
+        if: matrix.settings.adapter
+        run: node scripts/build-view.mjs --fast-api --target ${{ matrix.settings.target }} ${{ matrix.settings.adapter }}
+      - name: Setup Node 20
+        if: matrix.settings.adapter
+        uses: actions/setup-node@v6
+        with:
+          node-version: 20
+      - name: Build Node 20 adapter
+        if: matrix.settings.adapter
+        run: node scripts/build-view.mjs --fast-api --target ${{ matrix.settings.target }} ${{ matrix.settings.adapter }}
+      - name: Setup Node 22
+        if: matrix.settings.adapter
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Build Node 22 adapter
+        if: matrix.settings.adapter
+        run: node scripts/build-view.mjs --fast-api --target ${{ matrix.settings.target }} ${{ matrix.settings.adapter }}
+      - name: Setup Node 26
+        if: matrix.settings.adapter
+        uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - name: Build Node 26 adapter
+        if: matrix.settings.adapter
+        run: node scripts/build-view.mjs --fast-api --target ${{ matrix.settings.target }} ${{ matrix.settings.adapter }}
       - name: Upload artifact
         uses: actions/upload-artifact@v5
         with:
           name: bindings-${{ matrix.settings.target }}
           path: |
             ${{ env.APP_NAME }}.*.node
+            ${{ env.APP_NAME }}-v8-*.node
           if-no-files-found: error
   build-freebsd:
     runs-on: ubuntu-latest
@@ -207,6 +239,7 @@ jobs:
           - '20.19.0'
           - '22'
           - '24'
+          - '26'
     runs-on: ${{ matrix.settings.host }}
     steps:
       - uses: actions/checkout@v6
@@ -244,7 +277,14 @@ jobs:
         node:
           - '20.19.0'
           - '22'
-          # - '24' # node:24-slim docker: no matching manifest for linux/arm/v7 in the manifest list entries.
+          - '24'
+          - '26'
+        # Newer Node image tags omit ARMv7.
+        exclude:
+          - target: armv7-unknown-linux-gnueabihf
+            node: '24'
+          - target: armv7-unknown-linux-gnueabihf
+            node: '26'
     runs-on: ${{ contains(matrix.target, 'aarch64') && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v6
@@ -264,14 +304,14 @@ jobs:
             } else {
               console.log('PLATFORM=linux/amd64')
             }
-          " >> $GITHUB_OUTPUT
+          " >> "$GITHUB_OUTPUT"
           node -e "
             if ('${{ matrix.target }}'.endsWith('-musl')) {
               console.log('IMAGE=node:${{ matrix.node }}-alpine')
             } else {
               console.log('IMAGE=node:${{ matrix.node }}-slim')
             }
-          " >> $GITHUB_OUTPUT
+          " >> "$GITHUB_OUTPUT"
       - name: Install dependencies
         run: |
           yarn config set --json supportedArchitectures.cpu '["current", "arm64", "x64", "arm"]'
@@ -297,7 +337,8 @@ jobs:
         with:
           image: ${{ steps.docker.outputs.IMAGE }}
           options: '-v ${{ github.workspace }}:${{ github.workspace }} -w ${{ github.workspace }} --platform ${{ steps.docker.outputs.PLATFORM }}'
-          run: yarn test
+          # The Node 26 images omit Yarn. Only ARMv7 runs under QEMU.
+          run: node .yarn/releases/yarn-4.12.0.cjs test ${{ startsWith(matrix.target, 'armv7') && '--testTimeout=30000' || '' }}
   publish:
     name: Publish
     runs-on: ubuntu-latest
@@ -364,7 +405,25 @@ jobs:
         run: yarn install
       - name: Build
         run: yarn build
+      - name: Build the benchmark adapter
+        run: node scripts/build-view.mjs --fast-api --required
       - name: Test cjs
         run: yarn test:cjs
+      - name: Check encoding tables and streaming behavior
+        run: yarn test:compat
+      - name: Verify benchmark fixtures
+        run: yarn test:fixtures
+      - name: Install and test local tarballs
+        run: yarn test:package
       - name: Test performance
         run: yarn test:performance
+      - name: Benchmark changing short and long inputs
+        run: yarn bench:rotating
+      - name: Benchmark shuffled inputs with matching byte counts
+        run: yarn bench:shuffled
+      - name: Benchmark varied records and streaming
+        run: yarn bench:varied
+      - name: Benchmark a new message on each call
+        run: yarn bench:unique
+      - name: Measure Buffer allocation and native calls
+        run: yarn bench:allocations
