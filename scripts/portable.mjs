@@ -3,7 +3,7 @@
 import { build } from 'esbuild'
 import { cpSync, copyFileSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
@@ -41,12 +41,27 @@ await build({
   format: 'esm',
   target: 'node20',
   charset: 'utf8',
-  external: [
-    join(root, 'index.js'),
-    './wrapper.js',
-    join(target, 'backends/*'),
-    join(target, 'encodings/dbcs-data.js'),
-    join(target, 'encodings/tables/*'),
+  external: ['./wrapper.js'],
+  plugins: [
+    {
+      name: 'portable-externals',
+      setup(builder) {
+        // Resolve relative to the importer. Absolute external patterns can
+        // miss Windows drive paths and inline the package's native loader.
+        builder.onResolve({ filter: /^\.\.?\// }, ({ path, resolveDir }) => {
+          const file = resolve(resolveDir, path)
+          const id = relative(root, file).split(sep).join('/')
+          if (
+            id === 'index.js' ||
+            id.startsWith('dist/portable/backends/') ||
+            id === 'dist/portable/encodings/dbcs-data.js' ||
+            id.startsWith('dist/portable/encodings/tables/')
+          ) {
+            return { path: file, namespace: 'file', external: true }
+          }
+        })
+      },
+    },
   ],
   outdir: join(target, 'lib'),
 })

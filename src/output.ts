@@ -204,7 +204,9 @@ function finishUtf8(text: string, i: number, pos: number) {
       view.setUint32(pos, word & 0xffffff, true)
       pos += 1 + (word >>> 27)
     } else {
-      const cp = text.codePointAt(i)!
+      // On Node 24 x64, optimized codePointAt can pair a trailing high
+      // surrogate with a low surrogate beyond the end of a sliced string.
+      const cp = i + 1 < n ? text.codePointAt(i)! : 0xfffd
       if (cp <= 0xffff) {
         view.setUint32(pos, 0xbdbfef, true) // U+FFFD for a lone surrogate
         pos += 3

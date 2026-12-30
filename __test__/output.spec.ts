@@ -473,6 +473,14 @@ it('encodes UTF-8 boundaries and lone surrogates at every short position', () =>
   for (const [bytes, input] of held) assert.deepEqual(bytes, reference.encode(input, 'utf8'))
 })
 
+it('does not pair a trailing high surrogate with data outside a UTF-16 slice', () => {
+  const prefix = 'x'.repeat(11)
+  const input = (prefix + '\ud800\ud800\udc00suffix').slice(0, 13)
+  const expected = Buffer.from(prefix + '\ufffd\ufffd')
+  // Exercise the optimized writer as well as the initial calls.
+  for (let i = 0; i < 32768; i++) assert.deepEqual(iconv.encode(input, 'utf8'), expected)
+})
+
 it('reserves the final UTF-8 store through a slab rollover', () => {
   const inputs = ['測'.repeat(8), '例'.repeat(12), '例'.repeat(7) + '\ud800', '\udc00測🙂\u07ff\u0080本']
   const held = []
