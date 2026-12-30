@@ -285,7 +285,7 @@ pub fn pack(
 #[cfg(target_arch = "x86_64")]
 #[inline]
 #[target_feature(enable = "ssse3")]
-fn pack_ssse3(
+pub(crate) fn pack_ssse3(
     codes: [u16; 8],
     out: &mut [u8; 16],
     replacements: Option<(&[u16], u8)>,

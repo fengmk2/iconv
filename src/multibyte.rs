@@ -201,6 +201,34 @@ fn encode_block(
     Some((bytes, n))
 }
 
+// On baseline x64 builds a per-block SSSE3 call copies each vector
+// through memory. Enable the shuffle on the whole loop so it can inline.
+// Targets that already require SSSE3 use the grouped loop below.
+#[cfg(all(target_arch = "x86_64", not(target_feature = "ssse3")))]
+#[target_feature(enable = "ssse3")]
+fn encode_prefix_ssse3(
+    input: &[u16],
+    map: &[u8; 131072],
+    out: &mut [u8],
+    fallback: u8,
+) -> (usize, usize) {
+    let (mut i, mut pos) = (0, 0);
+    for block in input.as_chunks::<8>().0 {
+        let dst = out[pos..].first_chunk_mut::<16>().unwrap();
+        if crate::blocks::ascii_block(block, dst) {
+            pos += 8;
+        } else {
+            let codes = block.map(|unit| lookup(map, unit));
+            let Some(n) = crate::blocks::pack_ssse3(codes, dst, Some((block, fallback))) else {
+                break;
+            };
+            pos += n;
+        }
+        i += 8;
+    }
+    (i, pos)
+}
+
 // Convert independent blocks up to the first exceptional character.
 #[cfg(not(all(target_arch = "aarch64", target_endian = "little")))]
 #[inline(never)]
@@ -210,6 +238,11 @@ fn encode_prefix(
     out: &mut [u8],
     fallback: u8,
 ) -> (usize, usize) {
+    #[cfg(all(target_arch = "x86_64", not(target_feature = "ssse3")))]
+    if is_x86_feature_detected!("ssse3") {
+        // SAFETY: This CPU supports the shuffle used by the entire loop.
+        return unsafe { encode_prefix_ssse3(input, map, out, fallback) };
+    }
     let (mut i, mut pos) = (0, 0);
     while let Some(blocks) = input[i..].first_chunk::<48>() {
         let mut result = [([0u8; 16], 0); 6];
@@ -940,6 +973,32 @@ mod tests {
         }
         assert_eq!(JIS_DECODE.as_ptr().align_offset(64), 0);
         assert_eq!(JIS_ENCODE.as_ptr().align_offset(64), 0);
+    }
+
+    #[cfg(all(target_arch = "x86_64", not(target_feature = "ssse3")))]
+    #[test]
+    fn ssse3_prefix_stops_before_the_first_surrogate_group() {
+        if !is_x86_feature_detected!("ssse3") {
+            return;
+        }
+        let map = TABLES[GBK].encode;
+        let mut input = [0x4e2d; 80];
+        input[8..16].fill(b'A' as u16);
+        input[18] = 0;
+        input[22] = 0xffff;
+        for at in 24..72 {
+            input[at] = 0xd800;
+            let mut output = [0xaa; 162];
+            // SAFETY: SSSE3 was detected above.
+            let (used, written) =
+                unsafe { encode_prefix_ssse3(&input, map, &mut output[1..161], b'!') };
+            assert_eq!(used, at / 8 * 8);
+            let mut expected = [0; 160];
+            let n = encode_table::<false, false>(&input[..used], GBK, false, b'!', &mut expected);
+            assert_eq!(output[1..1 + written], expected[..n]);
+            assert_eq!((output[0], output[161]), (0xaa, 0xaa));
+            input[at] = 0x4e2d;
+        }
     }
 
     #[test]
