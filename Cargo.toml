@@ -19,3 +19,7 @@ napi-build = "2"
 [profile.release]
 lto   = true
 strip = "symbols"
+
+# Optimize the codec loops together without changing dependency builds.
+[profile.release.package.iconv]
+codegen-units = 1

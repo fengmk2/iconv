@@ -67,19 +67,21 @@ describe('iconv', () => {
   })
 
   it('encode throws error for invalid input type', () => {
-    expect(() => encode(123 as any, 'GBK')).toThrow('Failed to convert JavaScript value')
+    expect(() => encode(123 as any, 'GBK')).toThrow(new TypeError('iconv-lite can only encode() strings.'))
   })
 
   it('decode throws error for invalid input type', () => {
-    expect(() => decode('not a buffer' as any, 'GBK')).toThrow('Failed to create reference from TypedArray')
+    expect(() => decode('not a buffer' as any, 'GBK')).toThrow(TypeError)
   })
 
-  it('encode throws error for invalid charset type', () => {
-    expect(() => encode('test', 123 as any)).toThrow('Failed to convert JavaScript value')
+  it('encode accepts numeric labels and rejects unknown code pages', () => {
+    expect(encode('test', 1251)).toEqual(iconvLite.encode('test', 1251))
+    expect(() => encode('test', 123)).toThrow(RangeError)
   })
 
-  it('decode throws error for invalid charset type', () => {
-    expect(() => decode(Buffer.from('test'), 123 as any)).toThrow('Failed to convert JavaScript value')
+  it('decode accepts numeric labels and rejects unknown code pages', () => {
+    expect(decode(Buffer.from('test'), 1251)).toBe('test')
+    expect(() => decode(Buffer.from('test'), 123)).toThrow(RangeError)
   })
 
   it('native encode and decode functions work directly', () => {
@@ -183,20 +185,18 @@ describe('iconv', () => {
 
   it('encodeWithBuffer throws error for invalid buffer input', () => {
     expect(() => encodeWithBuffer('not a buffer' as any, 'GBK', 'UTF-8')).toThrow(
-      'Failed to create reference from TypedArray'
+      'Failed to create reference from TypedArray',
     )
   })
 
   it('encodeWithBuffer throws error for invalid fromCharset type', () => {
     expect(() => encodeWithBuffer(Buffer.from('test'), 123 as any, 'UTF-8')).toThrow(
-      'Failed to convert JavaScript value'
+      'Failed to convert JavaScript value',
     )
   })
 
   it('encodeWithBuffer throws error for invalid toCharset type', () => {
-    expect(() => encodeWithBuffer(Buffer.from('test'), 'GBK', 456 as any)).toThrow(
-      'Failed to convert JavaScript value'
-    )
+    expect(() => encodeWithBuffer(Buffer.from('test'), 'GBK', 456 as any)).toThrow('Failed to convert JavaScript value')
   })
 
   it('encodeWithBufferNative works directly', () => {
